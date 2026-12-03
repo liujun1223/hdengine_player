@@ -74,6 +74,8 @@ class HDEngineMediaPlayer(MediaPlayerEntity):
 
         # 海报墙缓存：media_content_id -> MediaEntityDto
         self._posters: dict[str, dict[str, Any]] = {}
+        # 海报墙播入时的封面；非海报墙路径播放/设备待机时清空
+        self._attr_media_thumbnail: str | None = None
 
     @property
     def available(self) -> bool:
@@ -115,6 +117,11 @@ class HDEngineMediaPlayer(MediaPlayerEntity):
     def media_title(self) -> str | None:
         """当前播放标题."""
         return self._device.title
+
+    @property
+    def media_thumbnail(self) -> str | None:
+        """当前播放的封面（海报墙播入时由我们主动设置）."""
+        return self._attr_media_thumbnail
 
     @property
     def media_position(self) -> int | None:
@@ -310,6 +317,13 @@ class HDEngineMediaPlayer(MediaPlayerEntity):
         self._attr_media_title = str(item.get("title") or item.get("name") or "")
         self._attr_media_content_id = media_id
         self._attr_media_content_type = MediaType.VIDEO
+        # 海报墙返回的封面（优先 TMDB 海报，其次豆瓣海报）；本地路径 HA 无法访问，忽略
+        self._attr_media_thumbnail = None
+        for key in ("posterPath", "posterDouban"):
+            url = item.get(key)
+            if isinstance(url, str) and url.startswith(("http://", "https://")):
+                self._attr_media_thumbnail = url
+                break
         self.async_write_ha_state()
 
     async def async_play_media(
@@ -324,6 +338,9 @@ class HDEngineMediaPlayer(MediaPlayerEntity):
         if media_id.startswith(POSTER_PREFIX):
             await self._async_play_poster(media_id)
             return
+
+        # 非海报墙路径播放，清空海报封面避免旧图残留
+        self._attr_media_thumbnail = None
 
         if not await self._device.async_play_media(media_id):
             raise HomeAssistantError(
